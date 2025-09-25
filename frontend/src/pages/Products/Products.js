@@ -28,6 +28,13 @@ import {
   Divider,
   IconButton,
   Tooltip,
+  FormGroup,
+  FormControlLabel,
+  Checkbox,
+  ToggleButton,
+  ToggleButtonGroup,
+  Stack,
+  CardHeader,
 } from '@mui/material';
 import {
   Search,
@@ -41,9 +48,14 @@ import {
   ViewList,
   ViewModule,
   Clear,
+  Inventory,
+  TrendingUp,
+  LocalOffer,
+  AttachMoney,
 } from '@mui/icons-material';
 import { productsAPI, categoriesAPI } from '../../services/api';
 import { toast } from 'react-toastify';
+import ProductFilters from '../../components/Products/ProductFilters';
 
 function Products() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -55,9 +67,18 @@ function Products() {
   // Search and filter states
   const [searchTerm, setSearchTerm] = useState(searchParams.get('search') || '');
   const [selectedCategory, setSelectedCategory] = useState(searchParams.get('category') || '');
-  const [priceRange, setPriceRange] = useState([0, 1000]);
+  const [priceRange, setPriceRange] = useState([
+    parseInt(searchParams.get('min_price')) || 0,
+    parseInt(searchParams.get('max_price')) || 1000
+  ]);
   const [sortBy, setSortBy] = useState(searchParams.get('sort') || 'name');
   const [viewMode, setViewMode] = useState('grid');
+  
+  // Additional filter states
+  const [stockFilter, setStockFilter] = useState(searchParams.get('stock') || 'all');
+  const [featuredFilter, setFeaturedFilter] = useState(searchParams.get('featured') === 'true');
+  const [priceFilterType, setPriceFilterType] = useState(searchParams.get('price_type') || 'range');
+  const [quickPriceRanges, setQuickPriceRanges] = useState([]);
   
   // Pagination
   const [currentPage, setCurrentPage] = useState(1);
@@ -71,7 +92,7 @@ function Products() {
 
   useEffect(() => {
     fetchProducts();
-  }, [currentPage, searchTerm, selectedCategory, priceRange, sortBy]);
+  }, [currentPage, searchTerm, selectedCategory, priceRange, sortBy, stockFilter, featuredFilter]);
 
   const fetchCategories = async () => {
     try {
@@ -93,7 +114,12 @@ function Products() {
         min_price: priceRange[0],
         max_price: priceRange[1],
         sort: sortBy,
+        featured: featuredFilter ? 'true' : undefined,
+        stock: stockFilter !== 'all' ? stockFilter : undefined,
       };
+
+      // Remove undefined values
+      Object.keys(params).forEach(key => params[key] === undefined && delete params[key]);
 
       const response = await productsAPI.getProducts(params);
       const data = response.data;
@@ -101,6 +127,20 @@ function Products() {
       setProducts(data.data || []);
       setTotalPages(Math.ceil(data.total / productsPerPage));
       setTotalProducts(data.total);
+      
+      // Update quick price ranges based on actual product prices
+      if (data.data && data.data.length > 0) {
+        const prices = data.data.map(p => parseFloat(p.price)).filter(p => !isNaN(p));
+        if (prices.length > 0) {
+          const maxPrice = Math.max(...prices);
+          setQuickPriceRanges([
+            { label: 'Under Rs. 100', value: [0, 100] },
+            { label: 'Rs. 100 - Rs. 500', value: [100, 500] },
+            { label: 'Rs. 500 - Rs. 1000', value: [500, 1000] },
+            { label: 'Above Rs. 1000', value: [1000, Math.ceil(maxPrice)] },
+          ]);
+        }
+      }
       
     } catch (error) {
       console.error('Error fetching products:', error);
@@ -133,6 +173,24 @@ function Products() {
     updateURL({ sort: value, page: 1 });
   };
 
+  const handleStockFilterChange = (value) => {
+    setStockFilter(value);
+    setCurrentPage(1);
+    updateURL({ stock: value, page: 1 });
+  };
+
+  const handleFeaturedFilterChange = (checked) => {
+    setFeaturedFilter(checked);
+    setCurrentPage(1);
+    updateURL({ featured: checked ? 'true' : undefined, page: 1 });
+  };
+
+  const handleQuickPriceRange = (range) => {
+    setPriceRange(range);
+    setCurrentPage(1);
+    updateURL({ min_price: range[0], max_price: range[1], page: 1 });
+  };
+
   const handlePageChange = (event, page) => {
     setCurrentPage(page);
     updateURL({ page });
@@ -155,6 +213,9 @@ function Products() {
     setSelectedCategory('');
     setPriceRange([0, 1000]);
     setSortBy('name');
+    setStockFilter('all');
+    setFeaturedFilter(false);
+    setPriceFilterType('range');
     setCurrentPage(1);
     setSearchParams({});
   };
@@ -192,11 +253,11 @@ function Products() {
         </Typography>
       </Box>
 
-      {/* Search and Filters */}
+      {/* Top Search and Sort Bar */}
       <Paper sx={{ p: 3, mb: 4 }}>
         <Grid container spacing={3} alignItems="center">
           {/* Search */}
-          <Grid item xs={12} md={4}>
+          <Grid item xs={12} md={6}>
             <TextField
               fullWidth
               placeholder="Search products..."
@@ -239,7 +300,7 @@ function Products() {
           </Grid>
 
           {/* Sort */}
-          <Grid item xs={12} md={3}>
+          <Grid item xs={12} md={2}>
             <FormControl fullWidth>
               <InputLabel>Sort By</InputLabel>
               <Select
@@ -257,7 +318,7 @@ function Products() {
           </Grid>
 
           {/* View Mode */}
-          <Grid item xs={12} md={2}>
+          <Grid item xs={12} md={1}>
             <Box display="flex" justifyContent="flex-end">
               <Tooltip title="Grid View">
                 <IconButton
@@ -278,95 +339,111 @@ function Products() {
             </Box>
           </Grid>
         </Grid>
-
-        {/* Advanced Filters */}
-        <Accordion sx={{ mt: 2 }}>
-          <AccordionSummary expandIcon={<ExpandMore />}>
-            <Box display="flex" alignItems="center">
-              <FilterList sx={{ mr: 1 }} />
-              <Typography>Advanced Filters</Typography>
-            </Box>
-          </AccordionSummary>
-          <AccordionDetails>
-            <Grid container spacing={3}>
-              <Grid item xs={12} md={6}>
-                <Typography gutterBottom>Price Range: Rs. {priceRange[0]} - Rs. {priceRange[1]}</Typography>
-                <Slider
-                  value={priceRange}
-                  onChange={handlePriceChange}
-                  valueLabelDisplay="auto"
-                  min={0}
-                  max={getMaxPrice()}
-                  step={10}
-                />
-              </Grid>
-              <Grid item xs={12} md={6}>
-                <Button
-                  variant="outlined"
-                  startIcon={<Clear />}
-                  onClick={clearFilters}
-                  fullWidth
-                >
-                  Clear All Filters
-                </Button>
-              </Grid>
-            </Grid>
-          </AccordionDetails>
-        </Accordion>
       </Paper>
 
-      {/* Results Summary */}
-      <Box sx={{ mb: 3, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <Typography variant="body1" color="text.secondary">
-          Showing {products.length} of {totalProducts} products
-          {searchTerm && ` for "${searchTerm}"`}
-          {selectedCategory && ` in ${categories.find(c => c.id == selectedCategory)?.name}`}
-        </Typography>
-        <Box display="flex" gap={1}>
-          {searchTerm && (
-            <Chip
-              label={`Search: ${searchTerm}`}
-              onDelete={() => handleSearch('')}
-              color="primary"
-              variant="outlined"
-            />
-          )}
-          {selectedCategory && (
-            <Chip
-              label={`Category: ${categories.find(c => c.id == selectedCategory)?.name}`}
-              onDelete={() => handleCategoryChange('')}
-              color="primary"
-              variant="outlined"
-            />
-          )}
-        </Box>
-      </Box>
+      {/* Main Content with Sidebar */}
+      <Grid container spacing={4}>
+        {/* Filters Sidebar */}
+        <Grid item xs={12} md={3}>
+          <ProductFilters
+            stockFilter={stockFilter}
+            featuredFilter={featuredFilter}
+            priceRange={priceRange}
+            priceFilterType={priceFilterType}
+            quickPriceRanges={quickPriceRanges}
+            maxPrice={getMaxPrice()}
+            onStockFilterChange={handleStockFilterChange}
+            onFeaturedFilterChange={handleFeaturedFilterChange}
+            onPriceChange={handlePriceChange}
+            onQuickPriceRange={handleQuickPriceRange}
+            onClearFilters={clearFilters}
+            onPriceFilterTypeChange={setPriceFilterType}
+          />
+        </Grid>
 
-      {error && (
-        <Alert severity="error" sx={{ mb: 3 }}>
-          {error}
-        </Alert>
-      )}
+        {/* Products Grid */}
+        <Grid item xs={12} md={9}>
+          {/* Results Summary */}
+          <Box sx={{ mb: 3, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 2 }}>
+            <Typography variant="body1" color="text.secondary">
+              Showing {products.length} of {totalProducts} products
+              {searchTerm && ` for "${searchTerm}"`}
+              {selectedCategory && ` in ${categories.find(c => c.id == selectedCategory)?.name}`}
+            </Typography>
+            <Box display="flex" gap={1} flexWrap="wrap">
+              {searchTerm && (
+                <Chip
+                  label={`Search: ${searchTerm}`}
+                  onDelete={() => handleSearch('')}
+                  color="primary"
+                  variant="outlined"
+                  size="small"
+                />
+              )}
+              {selectedCategory && (
+                <Chip
+                  label={`Category: ${categories.find(c => c.id == selectedCategory)?.name}`}
+                  onDelete={() => handleCategoryChange('')}
+                  color="primary"
+                  variant="outlined"
+                  size="small"
+                />
+              )}
+              {stockFilter !== 'all' && (
+                <Chip
+                  label={`Stock: ${stockFilter.replace('_', ' ').replace(/\b\w/g, l => l.toUpperCase())}`}
+                  onDelete={() => handleStockFilterChange('all')}
+                  color="secondary"
+                  variant="outlined"
+                  size="small"
+                />
+              )}
+              {featuredFilter && (
+                <Chip
+                  label="Featured Only"
+                  onDelete={() => handleFeaturedFilterChange(false)}
+                  color="warning"
+                  variant="outlined"
+                  size="small"
+                />
+              )}
+              {(priceRange[0] > 0 || priceRange[1] < getMaxPrice()) && (
+                <Chip
+                  label={`Price: Rs. ${priceRange[0]} - Rs. ${priceRange[1]}`}
+                  onDelete={() => handleQuickPriceRange([0, getMaxPrice()])}
+                  color="info"
+                  variant="outlined"
+                  size="small"
+                />
+              )}
+            </Box>
+          </Box>
 
-      {/* Products Grid/List */}
-      {loading ? (
-        <Box display="flex" justifyContent="center" py={4}>
-          <CircularProgress />
-        </Box>
-      ) : products.length === 0 ? (
-        <Box textAlign="center" py={8}>
-          <Typography variant="h6" color="text.secondary">
-            No products found
-          </Typography>
-          <Typography variant="body2" color="text.secondary">
-            Try adjusting your search criteria or filters
-          </Typography>
-        </Box>
-      ) : (
-        <>
-          <Grid container spacing={3}>
-            {products.map((product) => (
-              <Grid item xs={12} sm={6} md={viewMode === 'grid' ? 4 : 12} key={product.id}>
+          {error && (
+            <Alert severity="error" sx={{ mb: 3 }}>
+              {error}
+            </Alert>
+          )}
+
+          {/* Products Grid/List */}
+          {loading ? (
+            <Box display="flex" justifyContent="center" py={4}>
+              <CircularProgress />
+            </Box>
+          ) : products.length === 0 ? (
+            <Box textAlign="center" py={8}>
+              <Typography variant="h6" color="text.secondary">
+                No products found
+              </Typography>
+              <Typography variant="body2" color="text.secondary">
+                Try adjusting your search criteria or filters
+              </Typography>
+            </Box>
+          ) : (
+            <>
+              <Grid container spacing={3}>
+                {products.map((product) => (
+                  <Grid item xs={12} sm={6} md={viewMode === 'grid' ? 6 : 12} key={product.id}>
                 <Card
                   sx={{
                     height: '100%',
@@ -454,24 +531,26 @@ function Products() {
                     </CardActions>
                   </Box>
                 </Card>
+                </Grid>
+                ))}
               </Grid>
-            ))}
-          </Grid>
 
-          {/* Pagination */}
-          {totalPages > 1 && (
-            <Box display="flex" justifyContent="center" mt={4}>
-              <Pagination
-                count={totalPages}
-                page={currentPage}
-                onChange={handlePageChange}
-                color="primary"
-                size="large"
-              />
-            </Box>
+              {/* Pagination */}
+              {totalPages > 1 && (
+                <Box display="flex" justifyContent="center" mt={4}>
+                  <Pagination
+                    count={totalPages}
+                    page={currentPage}
+                    onChange={handlePageChange}
+                    color="primary"
+                    size="large"
+                  />
+                </Box>
+              )}
+            </>
           )}
-        </>
-      )}
+        </Grid>
+      </Grid>
     </Container>
   );
 }

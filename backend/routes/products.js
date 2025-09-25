@@ -16,6 +16,7 @@ router.get('/', optionalAuth, validatePagination, async (req, res) => {
     const category = req.query.category;
     const search = req.query.search;
     const featured = req.query.featured;
+    const stock = req.query.stock;
     const minPrice = parseFloat(req.query.min_price) || 0;
     const maxPrice = parseFloat(req.query.max_price) || 999999;
     const sort = req.query.sort || 'name';
@@ -37,6 +38,21 @@ router.get('/', optionalAuth, validatePagination, async (req, res) => {
 
     if (featured === 'true') {
       whereClause += ' AND p.is_featured = true';
+    }
+
+    // Stock status filter
+    if (stock) {
+      switch (stock) {
+        case 'in_stock':
+          whereClause += ' AND p.stock_quantity > 10';
+          break;
+        case 'low_stock':
+          whereClause += ' AND p.stock_quantity > 0 AND p.stock_quantity <= 10';
+          break;
+        case 'out_of_stock':
+          whereClause += ' AND p.stock_quantity = 0';
+          break;
+      }
     }
 
     // Price range filter

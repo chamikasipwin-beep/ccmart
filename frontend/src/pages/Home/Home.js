@@ -35,7 +35,7 @@ function Home() {
         setLoading(true);
         
         // Fetch categories
-        const categoriesResponse = await categoriesAPI.getCategories({ limit: 8 });
+        const categoriesResponse = await categoriesAPI.getCategories({ limit: 16 });
         setCategories(categoriesResponse.data.data || []);
         
         // Fetch featured products
@@ -186,9 +186,9 @@ function Home() {
             Browse our fresh selection of groceries, from farm-fresh vegetables to daily essentials
           </Typography>
           
-          <Grid container spacing={4}>
+          <Grid container spacing={3}>
             {categories.map((category) => (
-              <Grid item xs={12} sm={6} md={3} key={category.id}>
+              <Grid item xs={12} sm={6} md={3} lg={2} key={category.id}>
                 <Card
                   sx={{
                     cursor: 'pointer',
